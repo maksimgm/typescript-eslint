@@ -1045,13 +1045,86 @@ interface MyInterface {
           endLine: 3,
           line: 3,
           messageId: 'errorMethod',
-        },
-      ],
-      output: `
+          suggestions: [
+            {
+              messageId: 'convertToPropertySignature',
+              output: `
 interface MyInterface {
   methodReturningImplicitAny: () => any;
 }
       `,
+            },
+          ],
+        },
+      ],
+      output: null,
+    },
+    {
+      code: 'type T = { a(): void; b(); c?(): number };',
+      errors: [
+        {
+          column: 12,
+          endColumn: 22,
+          endLine: 1,
+          line: 1,
+          messageId: 'errorMethod',
+        },
+        {
+          column: 23,
+          endColumn: 27,
+          endLine: 1,
+          line: 1,
+          messageId: 'errorMethod',
+          suggestions: [
+            {
+              messageId: 'convertToPropertySignature',
+              output: 'type T = { a(): void; b: () => any; c?(): number };',
+            },
+          ],
+        },
+        {
+          column: 28,
+          endColumn: 40,
+          endLine: 1,
+          line: 1,
+          messageId: 'errorMethod',
+        },
+      ],
+      output: 'type T = { a: () => void; b(); c?: () => number };',
+    },
+    {
+      code: 'type T = { method(): string; method(value: number) };',
+      errors: [
+        {
+          column: 12,
+          endColumn: 29,
+          endLine: 1,
+          line: 1,
+          messageId: 'errorMethod',
+          suggestions: [
+            {
+              messageId: 'convertToPropertySignature',
+              output:
+                'type T = { method: (() => string) & ((value: number) => any); };',
+            },
+          ],
+        },
+        {
+          column: 30,
+          endColumn: 51,
+          endLine: 1,
+          line: 1,
+          messageId: 'errorMethod',
+          suggestions: [
+            {
+              messageId: 'convertToPropertySignature',
+              output:
+                'type T = { method: (() => string) & ((value: number) => any) };',
+            },
+          ],
+        },
+      ],
+      output: null,
     },
     {
       code: `

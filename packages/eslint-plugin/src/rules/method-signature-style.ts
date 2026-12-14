@@ -16,7 +16,10 @@ import {
 
 export type Options = [('method' | 'property')?];
 export type MessageIds =
-  'convertToMethodSignature' | 'errorMethod' | 'errorProperty';
+  | 'convertToMethodSignature'
+  | 'convertToPropertySignature'
+  | 'errorMethod'
+  | 'errorProperty';
 
 export default createRule<Options, MessageIds>({
   name: 'method-signature-style',
@@ -30,6 +33,8 @@ export default createRule<Options, MessageIds>({
     messages: {
       convertToMethodSignature:
         'Convert to a method signature. This removes the `readonly` modifier, allowing the member to be reassigned.',
+      convertToPropertySignature:
+        'Convert to a function property. This adds an explicit `any` return type where the method signature has none.',
       errorMethod:
         'Shorthand method signature is forbidden. Use a function property instead.',
       errorProperty:
@@ -152,6 +157,32 @@ export default createRule<Options, MessageIds>({
             );
           const isParentModule = isNodeParentModuleDeclaration(methodNode);
 
+          // A method without a return type implicitly returns `any`. The fix
+          // has to write that `any` out, which makes an implicit `any`
+          // explicit, so it is offered as a suggestion rather than an autofix.
+          const hasImplicitReturnType = [
+            methodNode,
+            ...duplicatedKeyMethodNodes,
+          ].some(node => node.returnType == null);
+
+          function reportWithFix(fix: ReportFixFunction): void {
+            if (skipFix) {
+              context.report({ node: methodNode, messageId: 'errorMethod' });
+            } else if (hasImplicitReturnType) {
+              context.report({
+                node: methodNode,
+                messageId: 'errorMethod',
+                suggest: [{ messageId: 'convertToPropertySignature', fix }],
+              });
+            } else {
+              context.report({
+                node: methodNode,
+                messageId: 'errorMethod',
+                fix,
+              });
+            }
+          }
+
           if (duplicatedKeyMethodNodes.length > 0) {
             if (isParentModule) {
               context.report({
@@ -159,44 +190,38 @@ export default createRule<Options, MessageIds>({
                 messageId: 'errorMethod',
               });
             } else {
-              context.report({
-                node: methodNode,
-                messageId: 'errorMethod',
-                fix: skipFix
-                  ? undefined
-                  : function* fix(fixer) {
-                      const methodNodes = [
-                        methodNode,
-                        ...duplicatedKeyMethodNodes,
-                      ].sort((a, b) => (a.range[0] < b.range[0] ? -1 : 1));
-                      const typeString = methodNodes
-                        .map(node => {
-                          const params = getMethodParams(node);
-                          const returnType = getMethodReturnType(node);
-                          return `(${params} => ${returnType})`;
-                        })
-                        .join(' & ');
-                      const key = getMethodKey(methodNode);
-                      const delimiter = getDelimiter(methodNode);
-                      yield fixer.replaceText(
-                        methodNode,
-                        `${key}: ${typeString}${delimiter}`,
+              reportWithFix(function* fix(fixer) {
+                const methodNodes = [
+                  methodNode,
+                  ...duplicatedKeyMethodNodes,
+                ].sort((a, b) => (a.range[0] < b.range[0] ? -1 : 1));
+                const typeString = methodNodes
+                  .map(node => {
+                    const params = getMethodParams(node);
+                    const returnType = getMethodReturnType(node);
+                    return `(${params} => ${returnType})`;
+                  })
+                  .join(' & ');
+                const key = getMethodKey(methodNode);
+                const delimiter = getDelimiter(methodNode);
+                yield fixer.replaceText(
+                  methodNode,
+                  `${key}: ${typeString}${delimiter}`,
+                );
+                for (const node of duplicatedKeyMethodNodes) {
+                  const lastToken = context.sourceCode.getLastToken(node);
+                  if (lastToken) {
+                    const nextToken =
+                      context.sourceCode.getTokenAfter(lastToken);
+                    if (nextToken) {
+                      yield fixer.remove(node);
+                      yield fixer.replaceTextRange(
+                        [lastToken.range[1], nextToken.range[0]],
+                        '',
                       );
-                      for (const node of duplicatedKeyMethodNodes) {
-                        const lastToken = context.sourceCode.getLastToken(node);
-                        if (lastToken) {
-                          const nextToken =
-                            context.sourceCode.getTokenAfter(lastToken);
-                          if (nextToken) {
-                            yield fixer.remove(node);
-                            yield fixer.replaceTextRange(
-                              [lastToken.range[1], nextToken.range[0]],
-                              '',
-                            );
-                          }
-                        }
-                      }
-                    },
+                    }
+                  }
+                }
               });
             }
             return;
@@ -208,21 +233,15 @@ export default createRule<Options, MessageIds>({
               messageId: 'errorMethod',
             });
           } else {
-            context.report({
-              node: methodNode,
-              messageId: 'errorMethod',
-              fix: skipFix
-                ? undefined
-                : fixer => {
-                    const key = getMethodKey(methodNode);
-                    const params = getMethodParams(methodNode);
-                    const returnType = getMethodReturnType(methodNode);
-                    const delimiter = getDelimiter(methodNode);
-                    return fixer.replaceText(
-                      methodNode,
-                      `${key}: ${params} => ${returnType}${delimiter}`,
-                    );
-                  },
+            reportWithFix(fixer => {
+              const key = getMethodKey(methodNode);
+              const params = getMethodParams(methodNode);
+              const returnType = getMethodReturnType(methodNode);
+              const delimiter = getDelimiter(methodNode);
+              return fixer.replaceText(
+                methodNode,
+                `${key}: ${params} => ${returnType}${delimiter}`,
+              );
             });
           }
         },
